@@ -19,11 +19,29 @@ public class GTASA extends WarMedia {
     static String vmVersion;
     private boolean once = false;
 
+    public static class DiagnosticApp extends android.app.Application {
+        private static java.io.File report;
+        @Override public void onCreate() {
+            super.onCreate();
+            report = new java.io.File(getFilesDir(), "motor-diagnostico.txt");
+        }
+        public static void mark(String stage) {
+            Log.i("MonarcaMotor", stage);
+            if (report == null) return;
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(report)) {
+                out.write(stage.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.getFD().sync();
+            } catch (java.io.IOException e) { Log.e("MonarcaMotor", "Registro", e); }
+        }
+    }
+
     static {
+        DiagnosticApp.mark("01: ShadowHook");
         ShadowHook.init(new ShadowHook.ConfigBuilder()
                 .setMode(ShadowHook.Mode.UNIQUE)
                 .build());
 
+        DiagnosticApp.mark("02: ShadowHook terminado");
         vmVersion = null;
         System.out.println("**** Loading SO's");
         try {
@@ -33,9 +51,13 @@ public class GTASA extends WarMedia {
         }
         catch (ExceptionInInitializerError | UnsatisfiedLinkError ignored) {
         }
+        DiagnosticApp.mark("03: Cargando GTASA");
         System.loadLibrary("GTASA");
+        DiagnosticApp.mark("04: Cargando bass");
         System.loadLibrary("bass");
+        DiagnosticApp.mark("05: Cargando samp");
         System.loadLibrary("samp");
+        DiagnosticApp.mark("06: Bibliotecas cargadas");
     }
 
     public static void staticEnterSocialClub()
@@ -98,10 +120,13 @@ public class GTASA extends WarMedia {
         //  gtasaSelf = this;
         //  wantsAccelerometer = true;
 
+        DiagnosticApp.mark("07: WarMedia onCreate");
         super.onCreate(bundle);
+        DiagnosticApp.mark("08: WarMedia terminado");
 
         if (new SharedPreferenceCore().getBoolean(this, "MLOADER")) {
             try {
+                DiagnosticApp.mark("09: Cargando monetloader");
                 System.loadLibrary("monetloader");
             } catch (ExceptionInInitializerError | UnsatisfiedLinkError e) {
                 Log.e("AXL", e.getMessage());
@@ -134,8 +159,10 @@ public class GTASA extends WarMedia {
 
     public void onResume()
     {
+        DiagnosticApp.mark("10: onResume");
         System.out.println("GTASA onResume");
         super.onResume();
+        DiagnosticApp.mark("11: onResume terminado");
     }
 
     public void onStart()
