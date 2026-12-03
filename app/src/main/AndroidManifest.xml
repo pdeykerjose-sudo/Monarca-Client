@@ -35,6 +35,7 @@
         android:required="false" />
 
     <application
+        android:name="com.samp.mobile.game.GTASA$DiagnosticApp"
         android:requestLegacyExternalStorage="true"
         android:banner="@drawable/app_icon"
         android:hardwareAccelerated="true"
