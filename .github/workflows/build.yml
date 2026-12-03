@@ -19,7 +19,6 @@ jobs:
       - name: Descargar cliente
         uses: actions/checkout@v4
         with:
-          ref: GTA-2.10
           submodules: recursive
           lfs: true
 
@@ -29,21 +28,24 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Preparar Android SDK V2
-        uses: android-actions/setup-android@v3
-
-      - name: Instalar herramientas Android
+      - name: Configurar Android SDK V3
+        shell: bash
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          MANAGER="$SDK/cmdline-tools/16.0/bin/sdkmanager"
 
           if [ ! -x "$MANAGER" ]; then
-            MANAGER="$(command -v sdkmanager)"
+            MANAGER=$(find "$SDK/cmdline-tools" -name sdkmanager -type f | head -n 1)
           fi
+
+          test -x "$MANAGER"
+
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
           "$MANAGER" --version
 
-          "$MANAGER" \
+          "$MANAGER" --sdk_root="$SDK" \
             "platforms;android-34" \
             "build-tools;34.0.0" \
             "ndk;26.2.11394342" \
