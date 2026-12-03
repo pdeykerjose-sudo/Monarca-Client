@@ -144,7 +144,7 @@ jobs:
           test -n "$MONARCA_KEYSTORE_PASSWORD"
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$MONARCA_KEYSTORE_PATH"
-          keytool -list -keystore "$MONARCA_KEYSTORE_PATH" -storetype JKS -alias monarca -storepass:env MONARCA_KEYSTORE_PASSWORD >/dev/null
+          keytool -list -keystore "$MONARCA_KEYSTORE_PATH" -storetype JKS -alias monarca -storepass:env MONARCA_KEYSTORE_PASSWORD
           echo "MONARCA_VERSION_CODE=$((105 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
           echo "MONARCA_VERSION_NAME=1.6.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
