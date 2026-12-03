@@ -29,7 +29,6 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import com.downloader.Progress;
-import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.joom.paranoid.Obfuscate;
 import com.samp.mobile.R;
 import com.samp.mobile.launcher.config.Config;
@@ -92,7 +91,6 @@ public class SplashActivity extends AppCompatActivity {
                         .setCancelable(false)
                         .setPositiveButton("Ok", new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface dialog, int id) {
-                                FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(false);
 
                                 finishAndRemoveTask();
                                 System.exit(0);
