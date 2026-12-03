@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/GTA-2.10' || github.ref == 'refs/heads/main'
     env:
-      MONARCA_KEYSTORE_PATH: ${{ runner.temp }}/monarca.jks
+            MONARCA_KEYSTORE_PATH: /tmp/monarca.jks
 
     steps:
       - name: Descargar cliente
