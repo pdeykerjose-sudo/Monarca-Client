@@ -22,13 +22,88 @@ jobs:
           submodules: recursive
           lfs: true
 
+      - name: Corregir rutas C++
+        shell: bash
+        run: |
+          python3 <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          root = Path("app/src/main/cpp").resolve()
+          files = [p for p in root.rglob("*") if p.is_file()]
+          index = {}
+
+          for p in files:
+              index.setdefault(str(p).lower(), []).append(p)
+
+          bases = [
+              root,
+              root / "samp",
+              root / "samp/vendor",
+              root / "samp/util",
+              root / "samp/game/RW",
+              root / "samp/game/Core",
+              root / "samp/vendor/armhook",
+              root / "samp/vendor/imgui",
+              root / "opus/include"
+          ]
+
+          pattern = re.compile(
+              rb'(^[ \t]*#[ \t]*include[ \t]*")([^"\r\n]+)(")',
+              re.MULTILINE
+          )
+
+          total = 0
+
+          for p in files:
+              if p.suffix.lower() not in (
+                  ".h", ".hpp", ".c", ".cpp", ".cc", ".cxx", ".inl"
+              ):
+                  continue
+
+              original = p.read_bytes()
+
+              def fix(m):
+                  global total
+                  name = os.fsdecode(m.group(2))
+                  candidates = [
+                      Path(os.path.abspath(b / name))
+                      for b in [p.parent] + bases
+                  ]
+
+                  if any(c.is_file() for c in candidates):
+                      return m.group(0)
+
+                  matches = set()
+
+                  for c in candidates:
+                      matches.update(index.get(str(c).lower(), []))
+
+                  if len(matches) != 1:
+                      return m.group(0)
+
+                  target = next(iter(matches))
+                  new = os.path.relpath(target, p.parent)
+                  print(f"{p.relative_to(root)}: {name} -> {new}")
+                  total += 1
+                  return m.group(1) + os.fsencode(new) + m.group(3)
+
+              updated = pattern.sub(fix, original)
+
+              if updated != original:
+                  p.write_bytes(updated)
+
+          print(f"Total de rutas corregidas: {total}")
+          PY
+
       - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Android SDK V3
+      - name: Configurar Android SDK
         shell: bash
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -42,8 +117,6 @@ jobs:
 
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-
-          "$MANAGER" --version
 
           "$MANAGER" --sdk_root="$SDK" \
             "platforms;android-34" \
@@ -76,4 +149,3 @@ jobs:
           name: Monarca-Client-Test
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          
