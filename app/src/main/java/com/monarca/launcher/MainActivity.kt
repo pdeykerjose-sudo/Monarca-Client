@@ -610,7 +610,17 @@ fun MonarcaLauncher() {
 
                         OutlinedButton(onClick = {
                             settings = false
-                            message = nativeStatus
+                            message = runCatching {
+                                val stage = File(context.filesDir, "motor-diagnostico.txt")
+                                val last = if (stage.isFile) stage.readText() else "Sin registro"
+                                val exit = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                                    val am = context.getSystemService(android.app.ActivityManager::class.java)
+                                    am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
+                                        .firstOrNull { it.processName == context.packageName + ":game" }
+                                        ?.let { "\nSalida: ${it.reason}, estado: ${it.status}\n${it.description ?: ""}" } ?: ""
+                                } else ""
+                                last + exit
+                            }.getOrElse { it.message ?: "Sin diagnostico" }
                         }) {
                             Text("COMPROBAR MOTOR")
                         }
