@@ -13,8 +13,8 @@ android {
         applicationId "com.samp.mobile"
         minSdk 26
         targetSdk 34
-        versionCode 105
-        versionName "0.8.2.1"
+        versionCode (System.getenv("MONARCA_VERSION_CODE") ?: "105").toInteger()
+        versionName (System.getenv("MONARCA_VERSION_NAME") ?: "1.6.0")
         multiDexEnabled true
 
         ndk {
@@ -40,12 +40,25 @@ android {
         }
     }
 
+    signingConfigs {
+        monarca {
+            def keyPath = System.getenv("MONARCA_KEYSTORE_PATH")
+            if (keyPath) {
+                storeFile file(keyPath)
+                storePassword System.getenv("MONARCA_KEYSTORE_PASSWORD")
+                keyAlias "monarca"
+                keyPassword System.getenv("MONARCA_KEYSTORE_PASSWORD")
+                storeType "JKS"
+            }
+        }
+    }
+
     buildTypes {
         debug {
             debuggable true
             jniDebuggable true
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.monarca
         }
 
         release {
