@@ -142,23 +142,35 @@ fun MonarcaLauncher() {
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) {
-            scope.launch {
-                message = withContext(Dispatchers.IO) {
-                    try {
-                        val report = File(context.filesDir, "motor-traza.bin")
-                        check(report.isFile && report.length() > 0) {
-                            "Primero pulsa COMPROBAR MOTOR."
-                        }
-                        val size = report.length()
-                        val written = requireNotNull(context.contentResolver.openOutputStream(uri, "wt")) {
-                            "No se pudo abrir el destino."
-                        }.use { out -> report.inputStream().use { it.copyTo(out) } }
-                        check(written == size) { "Exportacion incompleta" }
-                        "Traza exportada: $written bytes. Archivo motor-traza.bin."
-                    } catch (e: Exception) {
-                        "Error al exportar: ${e.message}"
-                    }
+            // Complete this small local copy before the activity can be recreated.
+            message = try {
+                val report = File(context.filesDir, "motor-traza.bin")
+                check(report.isFile && report.length() > 0) {
+                    "Primero pulsa COMPROBAR MOTOR."
                 }
+                val size = report.length()
+                val written = requireNotNull(context.contentResolver.openOutputStream(uri, "w")) {
+                    "No se pudo abrir el destino."
+                }.use { out ->
+                    val n = report.inputStream().use { it.copyTo(out) }
+                    out.flush()
+                    n
+                }
+                check(written == size) { "Exportacion incompleta" }
+                val verified = requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                    val buffer = ByteArray(8192)
+                    var count = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        count += n
+                    }
+                    count
+                }
+                check(verified == size) { "Destino incompleto: $verified de $size bytes" }
+                "Traza exportada y verificada: $verified bytes."
+            } catch (e: Exception) {
+                "Error al exportar: ${e.message}"
             }
         }
     }
@@ -647,7 +659,7 @@ fun MonarcaLauncher() {
 
                         OutlinedButton(onClick = {
                             settings = false
-                            if (File(context.filesDir, "motor-traza.bin").isFile) {
+                            if (File(context.filesDir, "motor-traza.bin").length() > 0L) {
                                 exportTrace.launch("motor-traza.bin")
                             } else {
                                 message = "Primero pulsa COMPROBAR MOTOR para recuperar la traza."
