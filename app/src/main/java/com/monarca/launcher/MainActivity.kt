@@ -610,17 +610,12 @@ fun MonarcaLauncher() {
 
                         OutlinedButton(onClick = {
                             settings = false
-                            message = runCatching {
-                                val stage = File(context.filesDir, "motor-diagnostico.txt")
-                                val last = if (stage.isFile) stage.readText() else "Sin registro"
-                                val exit = if (android.os.Build.VERSION.SDK_INT >= 30) {
-                                    val am = context.getSystemService(android.app.ActivityManager::class.java)
-                                    am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
-                                        .firstOrNull { it.processName == context.packageName + ":game" }
-                                        ?.let { "\nSalida: ${it.reason}, estado: ${it.status}\n${it.description ?: ""}" } ?: ""
-                                } else ""
-                                last + exit
-                            }.getOrElse { it.message ?: "Sin diagnostico" }
+                            scope.launch {
+                                message = withContext(Dispatchers.IO) {
+                                    runCatching { readMotorTrace(context) }
+                                        .getOrElse { it.message ?: "Sin diagnostico" }
+                                }
+                            }
                         }) {
                             Text("COMPROBAR MOTOR")
                         }
@@ -646,11 +641,17 @@ fun MonarcaLauncher() {
             AlertDialog(
                 onDismissRequest = { message = "" },
                 title = { Text("Monarca Launcher") },
-                text = { Text(message) },
+                text = { Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) { Text(message) } },
                 confirmButton = {
                     TextButton(onClick = { message = "" }) {
                         Text("ACEPTAR")
                     }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Monarca", message))
+                    }) { Text("COPIAR") }
                 }
             )
         }
@@ -745,4 +746,35 @@ private suspend fun importLocalResources(context: Context, uri: Uri) {
             }
         }
     } finally { stage.deleteRecursively() }
+}
+
+
+private fun readMotorTrace(context: Context): String {
+    val stage = File(context.filesDir, "motor-diagnostico.txt")
+    val last = if (stage.isFile) stage.readText() else "Sin registro"
+    if (android.os.Build.VERSION.SDK_INT < 30) return last + "\nAndroid no admite este informe"
+    val am = context.getSystemService(android.app.ActivityManager::class.java)
+    val exit = am.getHistoricalProcessExitReasons(context.packageName, 0, 20)
+        .firstOrNull { it.processName == context.packageName + ":game" }
+        ?: return last + "\nSin salida registrada"
+    val header = "$last\nSalida: ${exit.reason}, estado: ${exit.status}\n${exit.description ?: ""}\nFecha: ${java.util.Date(exit.timestamp)}"
+    val trace = exit.traceInputStream ?: return header + "\nAndroid no entrego traza nativa."
+    val bytes = trace.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        while (out.size() < 4 * 1024 * 1024) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            out.write(buf, 0, n)
+        }
+        out.toByteArray()
+    }
+    // Native tombstones on Android 12+ are protobuf, not plain text.
+    val strings = Regex("[ -~]{5,}").findAll(String(bytes, Charsets.ISO_8859_1))
+        .map { it.value }.filter { it.contains(".so") || it.contains("SIGSEGV") || it.contains("backtrace", true) || it.contains("fault", true) || it.contains("abort", true) }.distinct().take(100).joinToString("\n")
+    val report = File(context.filesDir, "motor-traza.bin")
+    report.writeBytes(bytes)
+    return header + "\nTraza: ${bytes.size} bytes\n" +
+        (strings.ifBlank { "Sin cadenas legibles en la traza binaria" }) +
+        "\nExtracto de cadenas, no backtrace simbolizado."
 }
