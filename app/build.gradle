@@ -4,24 +4,29 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+def monarcaVersionCode = Integer.parseInt(
+    System.getenv("MONARCA_VERSION_CODE") ?: "105"
+)
+def monarcaVersionName = System.getenv("MONARCA_VERSION_NAME") ?: "1.6.0"
+
 android {
-    namespace 'com.samp.mobile'
-    compileSdk 36
-    ndkVersion '26.2.11394342'
+    namespace = 'com.samp.mobile'
+    compileSdk = 36
+    ndkVersion = '26.2.11394342'
 
     defaultConfig {
-        applicationId "com.samp.mobile"
-        minSdk 26
-        targetSdk 34
-        versionCode (System.getenv("MONARCA_VERSION_CODE") ?: "105").toInteger()
-        versionName (System.getenv("MONARCA_VERSION_NAME") ?: "1.6.0")
-        multiDexEnabled true
+        applicationId = "com.samp.mobile"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = monarcaVersionCode
+        versionName = monarcaVersionName
+        multiDexEnabled = true
 
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a'
         }
 
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     packagingOptions {
@@ -35,8 +40,8 @@ android {
 
     externalNativeBuild {
         cmake {
-            path "src/main/cpp/CMakeLists.txt"
-            version "3.22.1"
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 
@@ -44,43 +49,46 @@ android {
         monarca {
             def keyPath = System.getenv("MONARCA_KEYSTORE_PATH")
             if (keyPath) {
-                storeFile file(keyPath)
-                storePassword System.getenv("MONARCA_KEYSTORE_PASSWORD")
-                keyAlias "monarca"
-                keyPassword System.getenv("MONARCA_KEYSTORE_PASSWORD")
-                storeType "JKS"
+                storeFile = file(keyPath)
+                storePassword = System.getenv("MONARCA_KEYSTORE_PASSWORD")
+                keyAlias = "monarca"
+                keyPassword = System.getenv("MONARCA_KEYSTORE_PASSWORD")
+                storeType = "JKS"
             }
         }
     }
 
     buildTypes {
         debug {
-            debuggable true
-            jniDebuggable true
-            minifyEnabled false
-            signingConfig signingConfigs.monarca
+            debuggable = true
+            jniDebuggable = true
+            minifyEnabled = false
+            signingConfig = signingConfigs.monarca
         }
 
         release {
-            minifyEnabled false
+            minifyEnabled = false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
     lintOptions {
-        checkReleaseBuilds false
-        abortOnError false
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     buildFeatures {
-        prefab true
-        compose true
+        prefab = true
+        compose = true
     }
 }
 
