@@ -24,6 +24,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Preparar Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Configurar Android SDK
         run: |
           sdkmanager "platforms;android-34" \
