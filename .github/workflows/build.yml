@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - GTA-2.10
     paths:
       - '.github/workflows/build.yml'
 
@@ -14,6 +15,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/GTA-2.10' || github.ref == 'refs/heads/main'
+    env:
+      MONARCA_KEYSTORE_PATH: ${{ runner.temp }}/monarca.jks
 
     steps:
       - name: Descargar cliente
@@ -129,7 +133,24 @@ jobs:
         with:
           gradle-version: '8.13'
 
+      - name: Preparar version y firma
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MONARCA_KEYSTORE_BASE64 }}
+          MONARCA_KEYSTORE_PASSWORD: ${{ secrets.MONARCA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64"
+          test -n "$MONARCA_KEYSTORE_PASSWORD"
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$MONARCA_KEYSTORE_PATH"
+          keytool -list -keystore "$MONARCA_KEYSTORE_PATH" -storetype JKS -alias monarca -storepass:env MONARCA_KEYSTORE_PASSWORD >/dev/null
+          echo "MONARCA_VERSION_CODE=$((105 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "MONARCA_VERSION_NAME=1.6.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
       - name: Compilar codigo nativo
+        env:
+          MONARCA_KEYSTORE_PASSWORD: ${{ secrets.MONARCA_KEYSTORE_PASSWORD }}
         run: |
           gradle :app:externalNativeBuildDebug \
             --no-daemon --stacktrace
@@ -139,13 +160,26 @@ jobs:
           find app/build -name "libsamp.so"
 
       - name: Compilar APK
+        env:
+          MONARCA_KEYSTORE_PASSWORD: ${{ secrets.MONARCA_KEYSTORE_PASSWORD }}
         run: |
           gradle :app:assembleDebug \
             --no-daemon --stacktrace
 
+      - name: Verificar firma APK
+        shell: bash
+        run: |
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          done
+
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: Monarca-Integracion-Test
+          name: Monarca-Firmado-${{ github.run_number }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Eliminar clave temporal
+        if: always()
+        run: rm -f "$MONARCA_KEYSTORE_PATH"
