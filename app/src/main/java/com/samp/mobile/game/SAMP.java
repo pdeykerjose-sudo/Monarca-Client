@@ -169,8 +169,15 @@ public class SAMP extends GTASA implements CustomKeyboard.InputListener, HeightP
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        Log.i(TAG, "**** onCreate");
-        super.onCreate(savedInstanceState);
+        Log.i(TAG, "Monarca: preparando configuracion");
+
+ConfigValidator.validateConfigFiles(this);
+
+Log.i(TAG, "Monarca: iniciando motor");
+
+super.onCreate(savedInstanceState);
+
+Log.i(TAG, "Monarca: motor inicializado");
 
         //if(!SignatureChecker.isSignatureValid(this, getPackageName()))
         //{
