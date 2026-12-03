@@ -1,6 +1,7 @@
 package com.samp.mobile.game;
 
 import android.os.Bundle;
+import com.samp.mobile.launcher.util.ConfigValidator;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.inputmethod.InputMethodManager;
