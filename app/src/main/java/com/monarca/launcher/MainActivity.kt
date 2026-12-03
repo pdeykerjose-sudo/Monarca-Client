@@ -138,6 +138,31 @@ fun MonarcaLauncher() {
         else -> Red
     }
 
+    val exportTrace = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                message = withContext(Dispatchers.IO) {
+                    try {
+                        val report = File(context.filesDir, "motor-traza.bin")
+                        check(report.isFile && report.length() > 0) {
+                            "Primero pulsa COMPROBAR MOTOR."
+                        }
+                        val size = report.length()
+                        val written = requireNotNull(context.contentResolver.openOutputStream(uri, "wt")) {
+                            "No se pudo abrir el destino."
+                        }.use { out -> report.inputStream().use { it.copyTo(out) } }
+                        check(written == size) { "Exportacion incompleta" }
+                        "Traza exportada: $written bytes. Archivo motor-traza.bin."
+                    } catch (e: Exception) {
+                        "Error al exportar: ${e.message}"
+                    }
+                }
+            }
+        }
+    }
+
     val importZip = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -621,6 +646,17 @@ fun MonarcaLauncher() {
                         }
 
                         OutlinedButton(onClick = {
+                            settings = false
+                            if (File(context.filesDir, "motor-traza.bin").isFile) {
+                                exportTrace.launch("motor-traza.bin")
+                            } else {
+                                message = "Primero pulsa COMPROBAR MOTOR para recuperar la traza."
+                            }
+                        }) {
+                            Text("EXPORTAR TRAZA")
+                        }
+
+                        OutlinedButton(onClick = {
                             playerName = ""
                             prefs.edit().remove("player_name").apply()
                             settings = false
@@ -759,7 +795,14 @@ private fun readMotorTrace(context: Context): String {
         ?: return last + "\nSin salida registrada"
     val header = "$last\nSalida: ${exit.reason}, estado: ${exit.status}\n${exit.description ?: ""}\nFecha: ${java.util.Date(exit.timestamp)}"
     val trace = exit.traceInputStream ?: return header + "\nAndroid no entrego traza nativa."
-    val bytes = trace.use { input ->
+    val report = File(context.filesDir, "motor-traza.bin")
+    val temp = File.createTempFile("motor-traza-", ".tmp", context.filesDir)
+    try {
+        trace.use { input -> temp.outputStream().use { input.copyTo(it) } }
+        check(temp.length() > 0) { "Traza vacia" }
+        check(temp.renameTo(report)) { "No se pudo guardar la traza" }
+    } finally { temp.delete() }
+    val bytes = report.inputStream().use { input ->
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteArray(8192)
         while (out.size() < 4 * 1024 * 1024) {
@@ -772,9 +815,7 @@ private fun readMotorTrace(context: Context): String {
     // Native tombstones on Android 12+ are protobuf, not plain text.
     val strings = Regex("[ -~]{5,}").findAll(String(bytes, Charsets.ISO_8859_1))
         .map { it.value }.filter { it.contains(".so") || it.contains("SIGSEGV") || it.contains("backtrace", true) || it.contains("fault", true) || it.contains("abort", true) }.distinct().take(100).joinToString("\n")
-    val report = File(context.filesDir, "motor-traza.bin")
-    report.writeBytes(bytes)
-    return header + "\nTraza: ${bytes.size} bytes\n" +
+    return header + "\nTraza: ${report.length()} bytes\n" +
         (strings.ifBlank { "Sin cadenas legibles en la traza binaria" }) +
         "\nExtracto de cadenas, no backtrace simbolizado."
 }
