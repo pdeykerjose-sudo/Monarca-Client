@@ -2,6 +2,11 @@ name: Compilar Monarca Client
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - GTA-2.10
+    paths:
+      - '.github/workflows/build.yml'
 
 permissions:
   contents: read
@@ -24,12 +29,22 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Preparar Android SDK
+      - name: Preparar Android SDK V2
         uses: android-actions/setup-android@v3
 
-      - name: Configurar Android SDK
+      - name: Instalar herramientas Android
         run: |
-          sdkmanager "platforms;android-34" \
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$MANAGER" ]; then
+            MANAGER="$(command -v sdkmanager)"
+          fi
+
+          "$MANAGER" --version
+
+          "$MANAGER" \
+            "platforms;android-34" \
             "build-tools;34.0.0" \
             "ndk;26.2.11394342" \
             "cmake;3.22.1"
