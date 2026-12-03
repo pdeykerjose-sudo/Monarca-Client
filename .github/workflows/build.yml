@@ -1,0 +1,59 @@
+name: Compilar Monarca Client
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar cliente
+        uses: actions/checkout@v4
+        with:
+          ref: GTA-2.10
+          submodules: recursive
+          lfs: true
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Android SDK
+        run: |
+          sdkmanager "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;26.2.11394342" \
+            "cmake;3.22.1"
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compilar codigo nativo
+        run: |
+          gradle :app:externalNativeBuildDebug \
+            --no-daemon --stacktrace
+
+      - name: Verificar bibliotecas
+        run: |
+          find app/build -name "libsamp.so"
+
+      - name: Compilar APK
+        run: |
+          gradle :app:assembleDebug \
+            --no-daemon --stacktrace
+
+      - name: Guardar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Monarca-Client-Test
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          
