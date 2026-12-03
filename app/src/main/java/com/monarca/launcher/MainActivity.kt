@@ -1,5 +1,9 @@
 package com.monarca.launcher
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import java.util.zip.ZipInputStream
+import android.content.Context
 import com.samp.mobile.R
 import java.io.File
 import android.content.Intent
@@ -134,6 +138,39 @@ fun MonarcaLauncher() {
         else -> Red
     }
 
+    val importZip = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && !installing) {
+            loading = true
+            installing = true
+            percent = 0
+            speed = 0.0
+            downloaded = 0L
+            total = 0L
+            detail = ""
+            status = "Importando recursos..."
+            downloadJob = scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        importLocalResources(context, uri)
+                    }
+                    percent = 100
+                    status = "Importacion terminada"
+                    detail = "Pulsa VOLVER y luego JUGAR para verificar los archivos."
+                } catch (e: CancellationException) {
+                    status = "Importacion cancelada"
+                    throw e
+                } catch (e: Exception) {
+                    status = "Error de importacion"
+                    detail = e.message ?: "ZIP no valido"
+                } finally {
+                    installing = false
+                }
+            }
+        }
+    }
+
     fun startInstallation(force: Boolean, playAfter: Boolean) {
         if (installing) return
         loading = true
@@ -147,6 +184,10 @@ fun MonarcaLauncher() {
 
         downloadJob = scope.launch {
             try {
+                val localReady = withContext(Dispatchers.IO) {
+                    context.getExternalFilesDir(null)?.let { missingResources(it).isEmpty() } == true
+                }
+                if (!(playAfter && localReady && !force)) {
                 val config = withContext(Dispatchers.IO) {
                     context.assets.open("resources.json")
                         .bufferedReader()
@@ -193,19 +234,24 @@ fun MonarcaLauncher() {
 
                 detail = "Version de recursos: $version"
 
+                } else {
+                    percent = 100
+                    status = "Recursos locales encontrados"
+                }
+
                 if (playAfter) {
                     delay(500L)
                     status = "Comprobando archivos del juego..."
                     withContext(Dispatchers.IO) {
                         val root = requireNotNull(context.getExternalFilesDir(null))
                         val source = installer.resourceDirectory()
-                        val required = listOf("SAMP/main.scm", "SAMP/script.img", "SAMP/peds.ide", "SAMP/vehicles.ide", "SAMP/gta.dat", "SAMP/handling.cfg", "SAMP/weapon.dat")
-                        val missing = required.filter { !File(source, it).isFile && !File(root, it).isFile }
-                        check(missing.isEmpty()) { "Faltan recursos: " + missing.joinToString() }
-                        check(File(source, "texdb").isDirectory || File(root, "texdb").isDirectory) { "Falta carpeta texdb" }
                         check(playerName.matches(Regex("[A-Za-z0-9_]{3,24}"))) { "Nombre invalido: usa 3 a 24 letras, numeros o guion bajo" }
-                        source.listFiles()?.filter { it.name != ".installed" && it.name != "SAMP" }?.forEach { it.copyRecursively(File(root, it.name), overwrite = true) }
-                        File(source, "SAMP").listFiles()?.filter { it.name != "settings.ini" }?.forEach { it.copyRecursively(File(root, "SAMP/${it.name}"), overwrite = true) }
+                        if (!localReady) {
+                            source.listFiles()?.filter { it.name != ".installed" && it.name != "SAMP" }?.forEach { it.copyRecursively(File(root, it.name), overwrite = false, onError = { _, _ -> OnErrorAction.SKIP }) }
+                            File(source, "SAMP").listFiles()?.filter { it.name != "settings.ini" }?.forEach { it.copyRecursively(File(root, "SAMP/${it.name}"), overwrite = false, onError = { _, _ -> OnErrorAction.SKIP }) }
+                        }
+                        val missing = missingResources(root)
+                        check(missing.isEmpty()) { "Faltan recursos: " + missing.joinToString() }
                         val config = File(root, "SAMP/settings.ini")
                         config.parentFile?.mkdirs()
                         val template = context.assets.open("settings.ini").bufferedReader().use { it.readText() }
@@ -506,6 +552,10 @@ fun MonarcaLauncher() {
 
                     Spacer(Modifier.weight(1f))
 
+                    TextButton(onClick = { importZip.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }) {
+                        Text("IMPORTAR ZIP")
+                    }
+
                     TextButton(onClick = {
                         startInstallation(false, false)
                     }) {
@@ -543,13 +593,13 @@ fun MonarcaLauncher() {
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         Text("Monarca Launcher V1.6.0")
-                        Text("Monarca Engine 1.6")
+                        Text("Cliente SA-MP integrado")
                         Text("Orientacion: horizontal")
                         Text("Servidor: $selectedServer")
                         Text("Estado: $serverStatus", color = serverColor)
                         Text(nativeStatus)
-                        Text("Modo: mundo 3D local")
-                        Text("Multijugador: pendiente")
+                        Text("Modo: cliente SA-MP")
+                        Text("Multijugador: pendiente de prueba")
 
                         OutlinedButton(onClick = {
                             refreshRequest++
@@ -610,3 +660,79 @@ fun PlayerInfo(label: String, value: String) {
 }
 
 // FIN DEL CODIGO MONARCA V1.6.0
+
+private val requiredFiles = listOf("main.scm", "script.img", "peds.ide",
+    "vehicles.ide", "gta.dat", "handling.cfg", "weapon.dat")
+
+private fun missingResources(root: File): List<String> {
+    val missing = requiredFiles.filter {
+        val f = File(root, "SAMP/$it")
+        !f.isFile || f.length() == 0L
+    }.map { "SAMP/$it" }.toMutableList()
+    if (File(root, "texdb").walkTopDown().none { it.isFile && it.length() > 0 })
+        missing.add("texdb (texturas)")
+    return missing
+}
+
+private suspend fun importLocalResources(context: Context, uri: Uri) {
+    val root = requireNotNull(context.getExternalFilesDir(null))
+    val stage = java.nio.file.Files.createTempDirectory(root.toPath(), ".import-").toFile()
+    val limit = 4L * 1024 * 1024 * 1024
+    var bytes = 0L
+    var count = 0
+    val allowedRoots = setOf("samp", "texdb", "audio", "anim", "data", "models", "movies", "text")
+    try {
+        val input = requireNotNull(context.contentResolver.openInputStream(uri))
+        ZipInputStream(input.buffered()).use { zip ->
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val entry = zip.nextEntry ?: break
+                check(++count <= 20000) { "Demasiadas entradas ZIP" }
+                val name = entry.name.replace('\\', '/')
+                val parts = name.trimEnd('/').split('/')
+                check(!name.startsWith("/") && parts.none { it == ".." || it == "." || it.isEmpty() || ':' in it }) { "Ruta ZIP no valida" }
+                if (entry.isDirectory) continue
+                val leaf = parts.last()
+                val lower = leaf.lowercase(Locale.ROOT)
+                val index = parts.indexOfFirst { it.lowercase(Locale.ROOT) in allowedRoots }
+                val relative = if (lower in requiredFiles && (index < 0 || parts[index].equals("samp", true))) {
+                    "SAMP/$lower"
+                } else if (index >= 0) {
+                    val folder = parts[index].lowercase(Locale.ROOT)
+                    (listOf(if (folder == "samp") "SAMP" else folder) + parts.drop(index + 1)).joinToString("/")
+                } else null
+                val blocked = lower == "settings.ini" || lower.startsWith(".") ||
+                    lower.substringAfterLast('.', "") in setOf("so","apk","dex","jar","exe","dll","sh","lua","luac","js","bat","py")
+                val target = if (relative != null && !blocked) File(stage, relative) else null
+                val out = target?.let {
+                    check(it.canonicalPath.startsWith(stage.canonicalPath + File.separator))
+                    check(!it.exists()) { "Archivo duplicado: $relative" }
+                    it.parentFile?.mkdirs()
+                    it.outputStream()
+                }
+                try {
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = zip.read(buffer)
+                        if (n < 0) break
+                        bytes += n
+                        check(bytes <= limit) { "ZIP demasiado grande" }
+                        out?.write(buffer, 0, n)
+                    }
+                } finally { out?.close() }
+                zip.closeEntry()
+            }
+        }
+        check(stage.walkTopDown().any { it.isFile }) { "No se encontraron recursos compatibles" }
+        // Commit only after extraction finishes. Preserve existing resources.
+        stage.walkTopDown().filter { it.isFile }.forEach { file ->
+            val dest = File(root, file.relativeTo(stage).path)
+            check(dest.canonicalPath.startsWith(root.canonicalPath + File.separator))
+            if (!dest.exists() || dest.length() == 0L) {
+                dest.parentFile?.mkdirs()
+                file.copyTo(dest, overwrite = true)
+            }
+        }
+    } finally { stage.deleteRecursively() }
+}
