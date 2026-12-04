@@ -723,66 +723,27 @@ fun PlayerInfo(label: String, value: String) {
 private val requiredFiles = listOf("main.scm", "script.img", "peds.ide",
     "vehicles.ide", "gta.dat", "handling.cfg", "weapon.dat")
 
-
 private fun missingResources(root: File): List<String> {
     val missing = mutableListOf<String>()
-
     fun valid(path: String): Boolean {
         val file = File(root, path)
         return file.isFile && file.length() > 0L
     }
-
     for (name in requiredFiles) {
-        if (!valid("SAMP/$name")) {
-            missing.add("SAMP/$name")
-        }
+        if (!valid("SAMP/$name")) missing.add("SAMP/$name")
     }
-
-    if (!valid("TEXT/AMERICAN.GXT")) {
-        missing.add("TEXT/AMERICAN.GXT")
-    }
-
-    val databases = listOf(
-        "gta3", "gta_int", "menu",
-        "mobile", "player", "samp", "txd"
-    )
-
+    if (!valid("TEXT/AMERICAN.GXT")) missing.add("TEXT/AMERICAN.GXT")
+    val databases = listOf("gta3", "gta_int", "menu", "mobile", "player", "samp", "txd")
     val formats = listOf("dxt", "etc", "pvr")
     val extensions = listOf("dat", "tmb", "toc")
-
     for (db in databases) {
-        val complete = formats.any { format ->
-            extensions.all { ext ->
-                valid("texdb/$db/$db.$format.$ext")
-            }
+        if (!formats.any { format -> extensions.all { ext -> valid("texdb/$db/$db.$format.$ext") } }) {
+            missing.add("texdb/$db: texturas incompletas")
         }
-
-        if (!complete) {
-            
-val folderName = when (folder) {
-    "samp" -> "SAMP"
-    "text" -> "TEXT"
-    else -> folder
-}
-
-val remaining = parts.drop(index + 1).map {
-    if (folder == "text")
-        it.uppercase(Locale.ROOT)
-    else it
-}
-
-(listOf(folderName) + remaining).joinToString("/")
-
-        }
-
-        if (!valid("texdb/$db/$db.txt")) {
-            missing.add("texdb/$db/$db.txt")
-        }
+        if (!valid("texdb/$db/$db.txt")) missing.add("texdb/$db/$db.txt")
     }
-
     return missing
 }
-
 
 private suspend fun importLocalResources(context: Context, uri: Uri) {
     val root = requireNotNull(context.getExternalFilesDir(null))
@@ -809,7 +770,15 @@ private suspend fun importLocalResources(context: Context, uri: Uri) {
                     "SAMP/$lower"
                 } else if (index >= 0) {
                     val folder = parts[index].lowercase(Locale.ROOT)
-                    (listOf(if (folder == "samp") "SAMP" else folder) + parts.drop(index + 1)).joinToString("/")
+                    val folderName = when (folder) {
+                        "samp" -> "SAMP"
+                        "text" -> "TEXT"
+                        else -> folder
+                    }
+                    val remaining = parts.drop(index + 1).map {
+                        if (folder == "text") it.uppercase(Locale.ROOT) else it
+                    }
+                    (listOf(folderName) + remaining).joinToString("/")
                 } else null
                 val blocked = lower == "settings.ini" || lower.startsWith(".") ||
                     lower.substringAfterLast('.', "") in setOf("so","apk","dex","jar","exe","dll","sh","lua","luac","js","bat","py")
