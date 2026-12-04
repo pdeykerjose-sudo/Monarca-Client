@@ -70,6 +70,11 @@ bool HasTextureFiles(
         !name || !name[0])
         return false;
 
+    if (format != DF_DXT &&
+        format != DF_ETC &&
+        format != DF_PVR)
+        return false;
+
     std::string path = g_pszStorage;
 
     if (path.back() != '/')
@@ -134,6 +139,14 @@ TextureDatabaseFormat SelectFormat(
     const char* name,
     TextureDatabaseFormat requested)
 {
+    if (requested != DF_Default &&
+        requested != DF_DXT &&
+        requested != DF_ETC &&
+        requested != DF_PVR)
+    {
+        return requested;
+    }
+
     const char* extensions =
         reinterpret_cast<const char*>(
             glGetString(GL_EXTENSIONS));
@@ -141,14 +154,45 @@ TextureDatabaseFormat SelectFormat(
     if (!extensions)
     {
         FLog("Monarca: GL context unavailable");
-        return requested;
-    }
+        FLog("Monarca: Selecting installed textures");
 
-    if (requested != DF_Default &&
-        requested != DF_DXT &&
-        requested != DF_ETC &&
-        requested != DF_PVR)
-    {
+        if (requested != DF_Default &&
+            HasTextureFiles(name, requested))
+        {
+            FLog(
+                "Monarca: Selected %s for %s",
+                FormatName(requested),
+                name
+            );
+
+            return requested;
+        }
+
+        const TextureDatabaseFormat formats[] = {
+            DF_DXT,
+            DF_ETC,
+            DF_PVR
+        };
+
+        for (auto format : formats)
+        {
+            if (HasTextureFiles(name, format))
+            {
+                FLog(
+                    "Monarca: Selected %s for %s",
+                    FormatName(format),
+                    name
+                );
+
+                return format;
+            }
+        }
+
+        FLog(
+            "Monarca ERROR: Missing textures for %s",
+            name
+        );
+
         return requested;
     }
 
@@ -213,7 +257,7 @@ TextureDatabaseRuntime::Load(
         FormatName(selected)
     );
 
-    return CHook::CallFunction<
+    auto* database = CHook::CallFunction<
         TextureDatabaseRuntime*>(
         g_libGTASA +
         (VER_x32 ? 0x001EA864 + 1 : 0x28771C),
@@ -221,6 +265,14 @@ TextureDatabaseRuntime::Load(
         fullyLoad,
         selected
     );
+
+    FLog(
+        "Monarca: Texture %s load result: %s",
+        withName,
+        database ? "OK" : "FAILED"
+    );
+
+    return database;
 }
 
 void TextureDatabaseRuntime::Register(
