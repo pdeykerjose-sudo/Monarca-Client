@@ -758,7 +758,21 @@ private fun missingResources(root: File): List<String> {
         }
 
         if (!complete) {
-            missing.add("texdb/$db: texturas incompletas")
+            
+val folderName = when (folder) {
+    "samp" -> "SAMP"
+    "text" -> "TEXT"
+    else -> folder
+}
+
+val remaining = parts.drop(index + 1).map {
+    if (folder == "text")
+        it.uppercase(Locale.ROOT)
+    else it
+}
+
+(listOf(folderName) + remaining).joinToString("/")
+
         }
 
         if (!valid("texdb/$db/$db.txt")) {
