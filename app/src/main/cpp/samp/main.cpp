@@ -1,6 +1,13 @@
-﻿#include <jni.h>
+
+#include <jni.h>
 #include <pthread.h>
 #include <syscall.h>
+#include <cstdio>
+#include <cstdarg>
+#include <cstring>
+#include <string>
+#include <cinttypes>
+#include <dlfcn.h>
 
 #include "main.h"
 #include "game/game.h"
@@ -9,37 +16,29 @@
 #include "playertags.h"
 #include "audiostream.h"
 #include "java/jniutil.h"
-#include <dlfcn.h>
 #include "StackTrace.h"
-
-// voice
 #include "voice_new/Plugin.h"
-
 #include "vendor/armhook/patch.h"
 #include "vendor/str_obfuscator/str_obfuscator.hpp"
-
 #include "settings.h"
-
 #include "crashlytics.h"
+#include "game/multitouch.h"
+#include "util/CUtil.h"
 
-/*
-Peerapol Unarak
-*/
+// Monarca Roleplay
 
-JavaVM* javaVM;
+JavaVM* javaVM = nullptr;
 
 char* g_pszStorage = nullptr;
 
 UI* pUI = nullptr;
-CGame *pGame = nullptr;
-
-CNetGame *pNetGame = nullptr;
+CGame* pGame = nullptr;
+CNetGame* pNetGame = nullptr;
 CPlayerTags* pPlayerTags = nullptr;
 CSnapShotHelper* pSnapShotHelper = nullptr;
 CAudioStream* pAudioStream = nullptr;
 CJavaWrapper* pJavaWrapper = nullptr;
 CSettings* pSettings = nullptr;
-//CVoice* pVoice = nullptr;
 
 MaterialTextGenerator* pMaterialTextGenerator = nullptr;
 
@@ -47,8 +46,8 @@ bool bDebug = false;
 bool bGameInited = false;
 bool bNetworkInited = false;
 
-uintptr_t g_libGTASA = 0x00;
-uintptr_t g_libSAMP = 0x00;
+uintptr_t g_libGTASA = 0;
+uintptr_t g_libSAMP = 0;
 
 void ApplyGlobalPatches();
 void ApplyPatches_level0();
@@ -56,15 +55,14 @@ void ApplyMultiTouchPatches();
 void InstallGlobalHooks();
 void InstallSpecialHooks();
 void InitRenderWareFunctions();
+void SetUpGLHooks();
 void FLog(const char* fmt, ...);
-//void MyLog(const char* fmt, ...);
 
 int work = 0;
 
-
 void ReadSettingFile()
 {
-    if (pSettings != nullptr)
+    if (pSettings)
         return;
 
     if (!g_pszStorage || !g_pszStorage[0])
@@ -80,504 +78,427 @@ void ReadSettingFile()
     FLog("Monarca: Settings initialized");
 }
 
+int hashing(const char* str)
 {
-	/*char path[255] = { 0 };
-	//sprintf(path, "%ssamp.set", g_pszStorage);
-	sprintf(path, "%sNickName.ini", g_pszStorage);
+    if (!str)
+        return 100;
 
-	FILE* fp = fopen(path, "r");
-	if (fp == NULL) return;
+    uint32_t hash = 5381;
 
-	char buf[1024];
+    while (*str)
+    {
+        hash = hash * 33u +
+            static_cast<unsigned char>(*str++);
 
-	// nickname
-	if (fgets(buf, 1024, fp) != NULL) {
-		buf[strcspn(buf, "\n\r")] = 0;
-		strcpy(g_nick, buf);
-	}
+        if (hash > 0x7FFFFFFFu)
+            hash = 100;
+    }
 
-	fclose(fp);*/
-
-	pSettings = new CSettings();
-
-	firebase::crashlytics::SetUserId(pSettings->Get().szNickName);
-}
-
-int hashing(const char* str) {
-	int hashing = 5381;
-	int c;
-	while (c = *str++) {
-		hashing = ((hashing << 5) + hashing) + c; /* hash * 33 + c */
-		if (hashing < 0) hashing = 100;
-	}
-	if (hashing < 0) hashing = 100;
-	return hashing;
+    return static_cast<int>(hash);
 }
 
 void DoDebugLoop()
 {
-	// ...
 }
 
 void DoDebugStuff()
 {
-	// ...
+    if (!pGame)
+        return;
 
-	RwMatrix mat = pGame->FindPlayerPed()->m_pPed->GetMatrix().ToRwMatrix();
-	
-	for (int i = 0; i < 100; i++)
-	{
-		CPlayerPed* ped = pGame->NewPlayer(i, mat.pos.x + i, mat.pos.y, mat.pos.z, 0.0f, false, false);
-		//ped->SetCollisionChecking(false);
-		//ped->SetGravityProcessing(false);
-	}
-}
-struct sigaction act_old;
-struct sigaction act1_old;
-struct sigaction act2_old;
-struct sigaction act3_old;
+    auto player = pGame->FindPlayerPed();
 
-extern int g_iLastProcessedSkinCollision, g_iLastProcessedEntityCollision, g_iLastRenderedObject;
-extern uintptr_t g_dwLastRetAddrCrash;
-void handler(int signum, siginfo_t *info, void* contextPtr)
-{
-	ucontext* context = (ucontext_t*)contextPtr;
+    if (!player || !player->m_pPed)
+        return;
 
-	if (act_old.sa_sigaction)
-	{
-		act_old.sa_sigaction(signum, info, contextPtr);
-	}
+    RwMatrix mat =
+        player->m_pPed->GetMatrix().ToRwMatrix();
 
-	if(info->si_signo == SIGSEGV)
-	{
-		FLog("SIGSEGV | Fault address: 0x%x", info->si_addr);
-
-		PRINT_CRASH_STATES(context);
-
-		CStackTrace::printBacktrace();
-	}
-
-	return;
-}
-
-void handler1(int signum, siginfo_t *info, void* contextPtr)
-{
-	ucontext* context = (ucontext_t*)contextPtr;
-
-	if (act1_old.sa_sigaction)
-	{
-		act1_old.sa_sigaction(signum, info, contextPtr);
-	}
-
-	if(info->si_signo == SIGABRT)
-	{
-		FLog("SIGABRT | Fault address: 0x%x", info->si_addr);
-
-		PRINT_CRASH_STATES(context);
-
-		CStackTrace::printBacktrace();
-	}
-
-	return;
-}
-
-void handler2(int signum, siginfo_t *info, void* contextPtr)
-{
-	ucontext* context = (ucontext_t*)contextPtr;
-
-	if (act2_old.sa_sigaction)
-	{
-		act2_old.sa_sigaction(signum, info, contextPtr);
-	}
-
-	if(info->si_signo == SIGFPE)
-	{
-		FLog("SIGFPE | Fault address: 0x%x", info->si_addr);
-
-		PRINT_CRASH_STATES(context);
-
-		CStackTrace::printBacktrace();
-	}
-
-	return;
-}
-
-void handler3(int signum, siginfo_t *info, void* contextPtr)
-{
-	ucontext* context = (ucontext_t*)contextPtr;
-
-	if (act3_old.sa_sigaction)
-	{
-		act3_old.sa_sigaction(signum, info, contextPtr);
-	}
-
-	if(info->si_signo == SIGBUS)
-	{
-		FLog("SIGBUS | Fault address: 0x%x", info->si_addr);
-
-		PRINT_CRASH_STATES(context);
-
-		CStackTrace::printBacktrace();
-	}
-
-	return;
+    for (int i = 0; i < 100; i++)
+    {
+        pGame->NewPlayer(
+            i,
+            mat.pos.x + i,
+            mat.pos.y,
+            mat.pos.z,
+            0.0f,
+            false,
+            false
+        );
+    }
 }
 
 void DoInitStuff()
 {
-	if (bGameInited == false)
-	{
-		pPlayerTags = new CPlayerTags();
-		pSnapShotHelper = new CSnapShotHelper();
-		pMaterialTextGenerator = new MaterialTextGenerator();
-		pAudioStream = new CAudioStream();
-		pAudioStream->Initialize();
+    if (!pGame || !pUI || !pSettings)
+        return;
 
-		pUI->splashscreen()->setVisible(false);
-		pUI->chat()->setVisible(true);
-		pUI->buttonpanel()->setVisible(true);
+    if (!bGameInited)
+    {
+        FLog("Monarca: Initializing player tags");
+        pPlayerTags = new CPlayerTags();
 
-		pGame->Initialize();
-		pGame->SetMaxStats();
-		pGame->ToggleThePassingOfTime(false);
+        FLog("Monarca: Initializing snapshots");
+        pSnapShotHelper = new CSnapShotHelper();
 
-		// voice
-		/*LogVoice("[dbg:samp:load] : module loading...");
+        FLog("Monarca: Initializing materials");
+        pMaterialTextGenerator =
+            new MaterialTextGenerator();
 
-		for (const auto& loadCallback : Samp::loadCallbacks) {
-			if (loadCallback != nullptr) {
-				loadCallback();
-			}
-		}
+        FLog("Monarca: Initializing audio");
+        pAudioStream = new CAudioStream();
+        pAudioStream->Initialize();
 
-		Samp::loadStatus = true;*/
+        FLog("Monarca: Initializing interface");
 
-		LogVoice("[dbg:samp:load] : module loaded");
+        if (pUI->splashscreen())
+            pUI->splashscreen()->setVisible(false);
 
-		if (bDebug)
-		{
-            CCamera& TheCamera = *reinterpret_cast<CCamera*>(g_libGTASA + (VER_x32 ? 0x00951FA8 : 0xBBA8D0));
-            //TheCamera.Restore();
+        if (pUI->chat())
+            pUI->chat()->setVisible(true);
+
+        if (pUI->buttonpanel())
+            pUI->buttonpanel()->setVisible(true);
+
+        FLog("Monarca: Initializing game");
+
+        pGame->Initialize();
+        pGame->SetMaxStats();
+        pGame->ToggleThePassingOfTime(false);
+
+        if (bDebug)
+        {
             CCamera::SetBehindPlayer();
-			pGame->DisplayHUD(true);
-			pGame->EnableClock(false);
+            pGame->DisplayHUD(true);
+            pGame->EnableClock(false);
+            DoDebugStuff();
+        }
 
-			DoDebugStuff();
-		}
+        bGameInited = true;
 
-		bGameInited = true;
-	}
+        FLog("Monarca: Game initialized");
+    }
 
-	if (!bNetworkInited && !bDebug)
-	{
-		//ReadSettingFile();
+    if (!bNetworkInited && !bDebug)
+    {
+        auto& settings = pSettings->Get();
 
-		pNetGame = new CNetGame("51.83.49.125", 24894, pSettings->Get().szNickName, pSettings->Get().szPassword);
-		bNetworkInited = true;
+        FLog("Monarca: Connecting to server");
 
-        FLog("DoInitStuff end");
-	}
+        pNetGame = new CNetGame(
+            settings.szHost,
+            settings.iPort,
+            settings.szNickName,
+            settings.szPassword
+        );
+
+        bNetworkInited = true;
+
+        FLog("Monarca: Network initialized");
+    }
 }
 
-extern "C" {
-	JNIEXPORT void JNICALL Java_com_samp_mobile_game_SAMP_initializeSAMP(JNIEnv *pEnv, jobject thiz)
-	{
-		pJavaWrapper = new CJavaWrapper(pEnv, thiz);
+extern "C"
+{
+    JNIEXPORT void JNICALL
+    Java_com_samp_mobile_game_SAMP_initializeSAMP(
+        JNIEnv* pEnv, jobject thiz)
+    {
+        if (!pEnv || !thiz)
+            return;
 
-	}
-	JNIEXPORT void JNICALL Java_com_samp_mobile_game_SAMP_onInputEnd(JNIEnv *pEnv, jobject thiz, jbyteArray str)
-	{
-		if(pUI)
-		{
-			pUI->keyboard()->sendForGB(pEnv, thiz, str);
-		}
-	}
-	JNIEXPORT void JNICALL Java_com_samp_mobile_game_SAMP_onEventBackPressed(JNIEnv *pEnv, jobject thiz)
-	{
-		if(pSettings)
-		{
-			if(pSettings->Get().iAndroidKeyboard)
-				pJavaWrapper->HideKeyboard();
-		}
-	}
-	JNIEXPORT void JNICALL Java_com_samp_mobile_game_ui_dialog_DialogManager_sendDialogResponse(JNIEnv* pEnv, jobject thiz, jint i3, jint i, jint i2, jbyteArray str)
-	{
-		jboolean isCopy = true;
+        pJavaWrapper = new CJavaWrapper(pEnv, thiz);
 
-		jbyte* pMsg = pEnv->GetByteArrayElements(str, &isCopy);
-		jsize length = pEnv->GetArrayLength(str);
+        FLog("Monarca: Java wrapper initialized");
+    }
 
-		std::string szStr((char*)pMsg, length);
-		
-		if(pNetGame) {
-			pNetGame->SendDialogResponse(i, i3, i2, (char*)szStr.c_str());
-			//pGame->FindPlayerPed()->TogglePlayerControllableWithoutLock(true);
-		}
+    JNIEXPORT void JNICALL
+    Java_com_samp_mobile_game_SAMP_onInputEnd(
+        JNIEnv* pEnv, jobject thiz, jbyteArray str)
+    {
+        if (pUI && pUI->keyboard() && str)
+        {
+            pUI->keyboard()->sendForGB(
+                pEnv, thiz, str);
+        }
+    }
 
-		pEnv->ReleaseByteArrayElements(str, pMsg, JNI_ABORT);
-	}
+    JNIEXPORT void JNICALL
+    Java_com_samp_mobile_game_SAMP_onEventBackPressed(
+        JNIEnv* pEnv, jobject thiz)
+    {
+        if (pSettings && pJavaWrapper)
+        {
+            if (pSettings->Get().iAndroidKeyboard)
+                pJavaWrapper->HideKeyboard();
+        }
+    }
+
+    JNIEXPORT void JNICALL
+    Java_com_samp_mobile_game_ui_dialog_DialogManager_sendDialogResponse(
+        JNIEnv* pEnv,
+        jobject thiz,
+        jint i3,
+        jint i,
+        jint i2,
+        jbyteArray str)
+    {
+        if (!pEnv || !str || !pNetGame)
+            return;
+
+        jsize length = pEnv->GetArrayLength(str);
+
+        jbyte* pMsg =
+            pEnv->GetByteArrayElements(str, nullptr);
+
+        if (!pMsg)
+            return;
+
+        std::string szStr(
+            reinterpret_cast<char*>(pMsg), length);
+
+        pNetGame->SendDialogResponse(
+            i, i3, i2, (char*)szStr.c_str());
+
+        pEnv->ReleaseByteArrayElements(
+            str, pMsg, JNI_ABORT);
+    }
 }
 
 void MainLoop()
 {
-	if (pGame->bIsGameExiting) return;
+    if (!pGame || !pUI)
+        return;
 
-	DoInitStuff();
+    if (pGame->bIsGameExiting)
+        return;
 
-	if (bDebug) {
-		DoDebugLoop();
-	}
+    if (!pSettings)
+    {
+        ReadSettingFile();
 
-	if (pNetGame) {
-		pNetGame->Process();
-	}
+        if (!pSettings)
+            return;
+    }
 
-	if (pAudioStream) {
-		pAudioStream->Process();
-	}
+    DoInitStuff();
 
+    if (bDebug)
+        DoDebugLoop();
+
+    if (pNetGame)
+        pNetGame->Process();
+
+    if (pAudioStream)
+        pAudioStream->Process();
 }
 
 void InitGui()
 {
-	// new voice
-	Plugin::OnPluginLoad();
-	Plugin::OnSampLoad();
+    if (pUI)
+        return;
 
-	std::string font_path = string_format("%sSAMP/fonts/%s", g_pszStorage, FONT_NAME);
-	pUI = new UI(ImVec2(RsGlobal->maximumWidth, RsGlobal->maximumHeight), font_path.c_str());
-	pUI->initialize();
-	pUI->performLayout();
+    if (!g_pszStorage || !g_pszStorage[0])
+    {
+        FLog("Monarca ERROR: GUI storage unavailable");
+        return;
+    }
+
+    if (!pSettings)
+        ReadSettingFile();
+
+    if (!pSettings)
+        return;
+
+    FLog("Monarca: Loading voice plugin");
+
+    Plugin::OnPluginLoad();
+    Plugin::OnSampLoad();
+
+    std::string font_path = g_pszStorage;
+
+    if (font_path.back() != '/')
+        font_path += "/";
+
+    font_path += "SAMP/fonts/";
+    font_path += FONT_NAME;
+
+    FLog("Monarca: Creating GUI");
+
+    pUI = new UI(
+        ImVec2(
+            RsGlobal->maximumWidth,
+            RsGlobal->maximumHeight
+        ),
+        font_path.c_str()
+    );
+
+    pUI->initialize();
+    pUI->performLayout();
+
+    FLog("Monarca: GUI initialized");
 }
 
-#include "game/multitouch.h"
-#include "armhook/patch.h"
-#include "util/CUtil.h"
-void SetUpGLHooks();
 jint JNI_OnLoad(JavaVM* vm, void* reserved)
 {
-	javaVM = vm;
-	LOGI("SA-MP library loaded! Build time: " __DATE__ " " __TIME__);
+    javaVM = vm;
 
-	g_libGTASA = CUtil::FindLib("libGTASA.so");
-	if (g_libGTASA == 0x00) {
-		LOGE("libGTASA.so address was not found! ");
-		return JNI_VERSION_1_6;
-	}
+    LOGI("Monarca: Native library loaded");
 
-	g_libSAMP = CUtil::FindLib("libsamp.so");
-	if (g_libSAMP == 0x00) {
-		LOGE("libsamp.so address was not found! ");
-		return JNI_VERSION_1_6;
-	}
+    g_libGTASA = CUtil::FindLib("libGTASA.so");
 
-	firebase::crashlytics::Initialize();
+    if (!g_libGTASA)
+    {
+        LOGE("Monarca: libGTASA not found");
+        return JNI_ERR;
+    }
 
-	uintptr_t libgtasa = CUtil::FindLib("libGTASA.so");
-	uintptr_t libsamp = CUtil::FindLib("libsamp.so");
-	uintptr_t libc = CUtil::FindLib("libc.so");
+    g_libSAMP = CUtil::FindLib("libsamp.so");
 
-	FLog("libGTASA.so: 0x%x", libgtasa);
-	FLog("libsamp.so: 0x%x", libsamp);
-	FLog("libc.so: 0x%x", libc);
+    if (!g_libSAMP)
+    {
+        LOGE("Monarca: libsamp not found");
+        return JNI_ERR;
+    }
 
-	char str[100];
+    firebase::crashlytics::Initialize();
 
-	sprintf(str, "0x%x", libgtasa);
-	firebase::crashlytics::SetCustomKey("libGTASA.so", str);
-	
-	sprintf(str, "0x%x", libsamp);
-	firebase::crashlytics::SetCustomKey("libsamp.so", str);
+    FLog("libGTASA: 0x%" PRIxPTR, g_libGTASA);
+    FLog("libsamp: 0x%" PRIxPTR, g_libSAMP);
 
-	sprintf(str, "0x%x", libc);
-	firebase::crashlytics::SetCustomKey("libc.so", str);
+    FLog("Monarca: Initializing hooks");
+    CHook::InitHookStuff();
 
-	CHook::InitHookStuff();
-	InstallSpecialHooks();
-	ApplyPatches_level0();
-    //SetUpGLHooks();
+    FLog("Monarca: Installing special hooks");
+    InstallSpecialHooks();
+
+    FLog("Monarca: Applying patches");
+    ApplyPatches_level0();
+
+    FLog("Monarca: Initializing RenderWare");
     InitRenderWareFunctions();
+
+    FLog("Monarca: Initializing multitouch");
     MultiTouch::initialize();
 
-	pGame = new CGame();
+    FLog("Monarca: Creating game instance");
+    pGame = new CGame();
 
-	//pVoice = new CVoice();
-	//pVoice->Initialize(VOICE_FREQUENCY, CODEC_FREQUENCY, VOICE_SENDRRATE);
+    FLog("Monarca: Native initialization complete");
 
-	//pthread_t thread;
-	//pthread_create(&thread, 0, Init, 0);
-
-	struct sigaction act;
-	act.sa_sigaction = handler;
-	sigemptyset(&act.sa_mask);
-	act.sa_flags = SA_SIGINFO;
-	sigaction(SIGSEGV, &act, &act_old);
-
-	struct sigaction act1;
-	act1.sa_sigaction = handler1;
-	sigemptyset(&act1.sa_mask);
-	act1.sa_flags = SA_SIGINFO;
-	sigaction(SIGABRT, &act1, &act1_old);
-
-	struct sigaction act2;
-	act2.sa_sigaction = handler2;
-	sigemptyset(&act2.sa_mask);
-	act2.sa_flags = SA_SIGINFO;
-	sigaction(SIGFPE, &act2, &act2_old);
-
-	struct sigaction act3;
-	act3.sa_sigaction = handler3;
-	sigemptyset(&act3.sa_mask);
-	act3.sa_flags = SA_SIGINFO;
-	sigaction(SIGBUS, &act3, &act3_old);
-		
-	return JNI_VERSION_1_6;
+    return JNI_VERSION_1_6;
 }
 
 uint32_t GetTickCount()
 {
     return CTimer::m_snTimeInMillisecondsNonClipped;
-}	
+}
+
+static FILE* OpenMonarcaLog(
+    const char* filename,
+    const char* mode)
+{
+    if (!g_pszStorage || !g_pszStorage[0])
+        return nullptr;
+
+    std::string path = g_pszStorage;
+
+    if (path.back() != '/')
+        path += "/";
+
+    path += filename;
+
+    return fopen(path.c_str(), mode);
+}
 
 void FLog(const char* fmt, ...)
 {
-	char buffer[0xFF];
-	static FILE* flLog = nullptr;
-	const char* pszStorage = g_pszStorage;
+    char buffer[1024] = {};
 
+    va_list arg;
+    va_start(arg, fmt);
+    vsnprintf(buffer, sizeof(buffer), fmt, arg);
+    va_end(arg);
 
-	if (flLog == nullptr && pszStorage != nullptr)
-	{
-		sprintf(buffer, "%s/samp_log.txt", pszStorage);
-		//LOGI("buffer: %s", buffer);
-		flLog = fopen(buffer, "a");
-	}
+    LOGI("%s", buffer);
 
-	memset(buffer, 0, sizeof(buffer));
+    FILE* file =
+        OpenMonarcaLog("samp_log.txt", "a");
 
-	va_list arg;
-	va_start(arg, fmt);
-	vsnprintf(buffer, sizeof(buffer), fmt, arg);
-	va_end(arg);
-
-	LOGI("%s", buffer);
-	firebase::crashlytics::Log(buffer);
-
-	if (flLog == nullptr) return;
-	fprintf(flLog, "%s\n", buffer);
-	fflush(flLog);
-
-	return;
+    if (file)
+    {
+        fprintf(file, "%s\n", buffer);
+        fclose(file);
+    }
 }
 
 void ChatLog(const char* fmt, ...)
 {
-	char buffer[0xFF];
-	static FILE* flLog = nullptr;
-	const char* pszStorage = g_pszStorage;
+    char buffer[1024] = {};
 
+    va_list arg;
+    va_start(arg, fmt);
+    vsnprintf(buffer, sizeof(buffer), fmt, arg);
+    va_end(arg);
 
-	if (flLog == nullptr && pszStorage != nullptr)
-	{
-		sprintf(buffer, "%s/chat_log.txt", pszStorage);
-		flLog = fopen(buffer, "a");
-	}
+    FILE* file =
+        OpenMonarcaLog("chat_log.txt", "a");
 
-	memset(buffer, 0, sizeof(buffer));
-
-	va_list arg;
-	va_start(arg, fmt);
-	vsnprintf(buffer, sizeof(buffer), fmt, arg);
-	va_end(arg);
-
-	if (flLog == nullptr) return;
-	fprintf(flLog, "%s\n", buffer);
-	fflush(flLog);
-
-	return;
+    if (file)
+    {
+        fprintf(file, "%s\n", buffer);
+        fclose(file);
+    }
 }
 
 void MyLog(const char* fmt, ...)
 {
-	char buffer[0xFF];
-	static FILE* flLog = nullptr;
-	const char* pszStorage = g_pszStorage;
+    char buffer[1024] = {};
 
+    va_list arg;
+    va_start(arg, fmt);
+    vsnprintf(buffer, sizeof(buffer), fmt, arg);
+    va_end(arg);
 
-	if (flLog == nullptr && pszStorage != nullptr)
-	{
-		sprintf(buffer, "%s/samp_log.txt", pszStorage);
-		//LOGI("buffer: %s", buffer);
-		flLog = fopen(buffer, "a");
-	}
-
-	memset(buffer, 0, sizeof(buffer));
-
-	va_list arg;
-	va_start(arg, fmt);
-	vsnprintf(buffer, sizeof(buffer), fmt, arg);
-	va_end(arg);
-
-	if (flLog == nullptr) return;
-	fprintf(flLog, "%s\n", buffer);
-	fflush(flLog);
-
-	return;
+    FLog("%s", buffer);
 }
 
 void MyLog2(const char* fmt, ...)
 {
-	char buffer[0xFF];
-	static FILE* flLog = nullptr;
-	const char* pszStorage = g_pszStorage;
+    char buffer[1024] = {};
 
+    va_list arg;
+    va_start(arg, fmt);
+    vsnprintf(buffer, sizeof(buffer), fmt, arg);
+    va_end(arg);
 
-	if (flLog == nullptr && pszStorage != nullptr)
-	{
-		sprintf(buffer, "%s/samp_log.txt", pszStorage);
-		//LOGI("buffer: %s", buffer);
-		flLog = fopen(buffer, "a");
-	}
+    if (pUI && pUI->chat())
+        pUI->chat()->addDebugMessage(buffer);
 
-	memset(buffer, 0, sizeof(buffer));
-
-	va_list arg;
-	va_start(arg, fmt);
-	vsnprintf(buffer, sizeof(buffer), fmt, arg);
-	va_end(arg);
-
-	if (pUI) pUI->chat()->addDebugMessage(buffer);
-
-	if (flLog == nullptr) return;
-	fprintf(flLog, "%s\n", buffer);
-	fflush(flLog);
-	return;
+    FLog("%s", buffer);
 }
 
 void LogVoice(const char* fmt, ...)
 {
-	char buffer[0xFF];
-	static FILE* flLog = nullptr;
-	const char* pszStorage = g_pszStorage;
+    char buffer[1024] = {};
 
-	if (flLog == nullptr && pszStorage != nullptr)
-	{
-		sprintf(buffer, "%sSAMP/%s", pszStorage, SV::kLogFileName);
-		flLog = fopen(buffer, "w");
-	}
+    va_list arg;
+    va_start(arg, fmt);
+    vsnprintf(buffer, sizeof(buffer), fmt, arg);
+    va_end(arg);
 
-	memset(buffer, 0, sizeof(buffer));
+    __android_log_write(
+        ANDROID_LOG_INFO, "AXL", buffer);
 
-	va_list arg;
-	va_start(arg, fmt);
-	vsnprintf(buffer, sizeof(buffer), fmt, arg);
-	va_end(arg);
+    std::string filename = "SAMP/";
+    filename += SV::kLogFileName;
 
-	__android_log_write(ANDROID_LOG_INFO, "AXL", buffer);
+    FILE* file =
+        OpenMonarcaLog(filename.c_str(), "a");
 
-	if (flLog == nullptr) return;
-	fprintf(flLog, "%s\n", buffer);
-	fflush(flLog);
-
-	return;
+    if (file)
+    {
+        fprintf(file, "%s\n", buffer);
+        fclose(file);
+    }
 }
