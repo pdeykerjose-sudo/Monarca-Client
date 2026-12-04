@@ -1320,7 +1320,7 @@ void NvUtilInit_hook()
 
     ReadSettingFile();
 
-    ApplyFPSPatch(120);
+    ApplyFPSPatch(60);
 }
 
 struct stFile
