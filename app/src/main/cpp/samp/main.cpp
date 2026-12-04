@@ -61,7 +61,25 @@ void FLog(const char* fmt, ...);
 
 int work = 0;
 
+
 void ReadSettingFile()
+{
+    if (pSettings != nullptr)
+        return;
+
+    if (!g_pszStorage || !g_pszStorage[0])
+    {
+        FLog("Monarca: Storage not ready");
+        return;
+    }
+
+    FLog("Monarca: Reading settings");
+
+    pSettings = new CSettings();
+
+    FLog("Monarca: Settings initialized");
+}
+
 {
 	/*char path[255] = { 0 };
 	//sprintf(path, "%ssamp.set", g_pszStorage);
