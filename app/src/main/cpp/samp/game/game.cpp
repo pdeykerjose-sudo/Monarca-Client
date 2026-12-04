@@ -678,20 +678,47 @@ bool CGame::InitialiseRenderWare() {
 #endif
 
 
+    
+    FLog("Monarca: Creating camera");
+
     const auto camera = RwCameraCreate();
+
     if (!camera) {
-        CameraDestroy(camera);
+        FLog("Monarca ERROR: Camera creation failed");
         return false;
     }
 
     const auto frame = RwFrameCreate();
-    rwObjectHasFrameSetFrame(&camera->object.object, frame);
-    camera->frameBuffer = RwRasterCreate(RsGlobal->maximumWidth, RsGlobal->maximumHeight, 0, rwRASTERTYPECAMERA);
-    camera->zBuffer = RwRasterCreate(RsGlobal->maximumWidth, RsGlobal->maximumHeight, 0, rwRASTERTYPEZBUFFER);
-    if (!camera->object.object.parent) {
+
+    if (!frame) {
+        FLog("Monarca ERROR: Frame creation failed");
         CameraDestroy(camera);
         return false;
     }
+
+    rwObjectHasFrameSetFrame(
+        &camera->object.object, frame);
+
+    camera->frameBuffer = RwRasterCreate(
+        RsGlobal->maximumWidth,
+        RsGlobal->maximumHeight,
+        0, rwRASTERTYPECAMERA);
+
+    camera->zBuffer = RwRasterCreate(
+        RsGlobal->maximumWidth,
+        RsGlobal->maximumHeight,
+        0, rwRASTERTYPEZBUFFER);
+
+    if (!camera->object.object.parent ||
+        !camera->frameBuffer ||
+        !camera->zBuffer) {
+        FLog("Monarca ERROR: Invalid camera buffers");
+        CameraDestroy(camera);
+        return false;
+    }
+
+    FLog("Monarca: Camera initialized");
+
     Scene.m_pRwCamera = camera;
     TheCamera.Init();
     TheCamera.SetRwCamera(Scene.m_pRwCamera);
