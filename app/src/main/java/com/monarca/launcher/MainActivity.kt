@@ -723,15 +723,52 @@ fun PlayerInfo(label: String, value: String) {
 private val requiredFiles = listOf("main.scm", "script.img", "peds.ide",
     "vehicles.ide", "gta.dat", "handling.cfg", "weapon.dat")
 
+
 private fun missingResources(root: File): List<String> {
-    val missing = requiredFiles.filter {
-        val f = File(root, "SAMP/$it")
-        !f.isFile || f.length() == 0L
-    }.map { "SAMP/$it" }.toMutableList()
-    if (File(root, "texdb").walkTopDown().none { it.isFile && it.length() > 0 })
-        missing.add("texdb (texturas)")
+    val missing = mutableListOf<String>()
+
+    fun valid(path: String): Boolean {
+        val file = File(root, path)
+        return file.isFile && file.length() > 0L
+    }
+
+    for (name in requiredFiles) {
+        if (!valid("SAMP/$name")) {
+            missing.add("SAMP/$name")
+        }
+    }
+
+    if (!valid("TEXT/AMERICAN.GXT")) {
+        missing.add("TEXT/AMERICAN.GXT")
+    }
+
+    val databases = listOf(
+        "gta3", "gta_int", "menu",
+        "mobile", "player", "samp", "txd"
+    )
+
+    val formats = listOf("dxt", "etc", "pvr")
+    val extensions = listOf("dat", "tmb", "toc")
+
+    for (db in databases) {
+        val complete = formats.any { format ->
+            extensions.all { ext ->
+                valid("texdb/$db/$db.$format.$ext")
+            }
+        }
+
+        if (!complete) {
+            missing.add("texdb/$db: texturas incompletas")
+        }
+
+        if (!valid("texdb/$db/$db.txt")) {
+            missing.add("texdb/$db/$db.txt")
+        }
+    }
+
     return missing
 }
+
 
 private suspend fun importLocalResources(context: Context, uri: Uri) {
     val root = requireNotNull(context.getExternalFilesDir(null))
